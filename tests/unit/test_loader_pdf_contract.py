@@ -234,6 +234,23 @@ class TestPdfConversionCore:
                 # Verify placeholder exists in text
                 placeholder = f"[IMAGE: {img['id']}]"
                 assert placeholder in doc.text, f"Placeholder {placeholder} should be in text"
+
+    def test_pdf_without_embedded_images_renders_pages(self, tmp_path):
+        """PDFs without extractable image objects render pages for vision fallback."""
+        if not SIMPLE_PDF.exists():
+            pytest.skip(f"Test fixture not found: {SIMPLE_PDF}")
+
+        loader = PdfLoader(extract_images=True, image_storage_dir=tmp_path)
+        doc = loader.load(SIMPLE_PDF)
+
+        assert "images" in doc.metadata
+        assert len(doc.metadata["images"]) > 0
+        assert all(img.get("rendered_page") is True for img in doc.metadata["images"])
+
+        for img in doc.metadata["images"]:
+            img_path = Path(img["path"])
+            assert img_path.exists()
+            assert f"[IMAGE: {img['id']}]" in doc.text
     
     def test_image_extraction_disabled(self):
         """Verify image extraction can be disabled."""

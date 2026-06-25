@@ -283,6 +283,14 @@ class PdfLoader(BaseLoader):
                     except Exception as e:
                         logger.warning(f"Failed to extract image {img_index} from page {page_num + 1}: {e}")
                         continue
+
+            if not images_metadata:
+                modified_text, images_metadata = self._render_pages_as_images(
+                    doc,
+                    doc_hash,
+                    modified_text,
+                    image_dir,
+                )
             
             doc.close()
             
@@ -297,6 +305,64 @@ class PdfLoader(BaseLoader):
             logger.warning(f"Image extraction failed for {pdf_path}: {e}")
             # Graceful degradation: return original text without images
             return text_content, []
+
+    def _render_pages_as_images(
+        self,
+        doc: Any,
+        doc_hash: str,
+        text_content: str,
+        image_dir: Path,
+    ) -> tuple[str, List[Dict[str, Any]]]:
+        """Render PDF pages to images when no embedded images are extractable.
+
+        Some PDFs contain vector drawings or page-level composed graphics rather
+        than image XObjects. PyMuPDF's get_images() cannot extract those, so this
+        fallback gives the vision pipeline page screenshots to caption.
+        """
+        images_metadata: List[Dict[str, Any]] = []
+        modified_text = text_content
+        matrix = fitz.Matrix(1.5, 1.5)
+
+        for page_num in range(len(doc)):
+            try:
+                page = doc[page_num]
+                pix = page.get_pixmap(matrix=matrix, alpha=False)
+
+                image_id = self._generate_image_id(doc_hash, page_num + 1, 0)
+                image_filename = f"{image_id}_page.png"
+                image_path = image_dir / image_filename
+                pix.save(str(image_path))
+
+                placeholder = f"[IMAGE: {image_id}]"
+                insert_position = len(modified_text)
+                modified_text += f"\n{placeholder}\n"
+
+                try:
+                    relative_path = image_path.relative_to(Path.cwd())
+                except ValueError:
+                    relative_path = image_path.absolute()
+
+                images_metadata.append({
+                    "id": image_id,
+                    "path": str(relative_path),
+                    "page": page_num + 1,
+                    "text_offset": insert_position + 1,
+                    "text_length": len(placeholder),
+                    "rendered_page": True,
+                    "position": {
+                        "width": pix.width,
+                        "height": pix.height,
+                        "page": page_num + 1,
+                        "index": 0,
+                    },
+                })
+            except Exception as e:
+                logger.warning(f"Failed to render page {page_num + 1} as image: {e}")
+
+        if images_metadata:
+            logger.info(f"Rendered {len(images_metadata)} pages as images for vision fallback")
+
+        return modified_text, images_metadata
     
     @staticmethod
     def _generate_image_id(doc_hash: str, page: int, sequence: int) -> str:

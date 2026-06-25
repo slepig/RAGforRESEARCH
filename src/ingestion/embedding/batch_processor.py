@@ -13,7 +13,7 @@ Design Principles:
 
 from typing import List, Dict, Any, Optional, Tuple
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from src.core.types import Chunk
 from src.ingestion.embedding.dense_encoder import DenseEncoder
@@ -27,10 +27,11 @@ class BatchResult:
     Attributes:
         dense_vectors: List of dense embeddings (one per chunk)
         sparse_stats: List of term statistics (one per chunk)
-        batch_count: Number of batches processed
-        total_time: Total processing time in seconds
-        successful_chunks: Number of successfully processed chunks
-        failed_chunks: Number of chunks that failed processing
+    batch_count: Number of batches processed
+    total_time: Total processing time in seconds
+    successful_chunks: Number of successfully processed chunks
+    failed_chunks: Number of chunks that failed processing
+    batch_errors: Error messages recorded for failed batches
     """
     dense_vectors: List[List[float]]
     sparse_stats: List[Dict[str, Any]]
@@ -38,6 +39,7 @@ class BatchResult:
     total_time: float
     successful_chunks: int
     failed_chunks: int
+    batch_errors: List[str] = field(default_factory=list)
 
 
 class BatchProcessor:
@@ -135,7 +137,7 @@ class BatchProcessor:
         if not chunks:
             raise ValueError("Cannot process empty chunks list")
         
-        start_time = time.time()
+        start_time = time.perf_counter()
         
         # Create batches
         batches = self._create_batches(chunks)
@@ -146,9 +148,10 @@ class BatchProcessor:
         sparse_stats: List[Dict[str, Any]] = []
         successful_chunks = 0
         failed_chunks = 0
+        batch_errors: List[str] = []
         
         for batch_idx, batch in enumerate(batches):
-            batch_start = time.time()
+            batch_start = time.perf_counter()
             
             try:
                 # Dense encoding
@@ -164,13 +167,14 @@ class BatchProcessor:
             except Exception as e:
                 # Record failure but continue with remaining batches
                 failed_chunks += len(batch)
+                batch_errors.append(f"batch_{batch_idx}: {e}")
                 if trace:
                     trace.record_stage(
                         f"batch_{batch_idx}_error",
                         {"error": str(e), "batch_size": len(batch)}
                     )
             
-            batch_duration = time.time() - batch_start
+            batch_duration = time.perf_counter() - batch_start
             
             # Record batch timing if trace available
             if trace:
@@ -183,7 +187,7 @@ class BatchProcessor:
                     }
                 )
         
-        total_time = time.time() - start_time
+        total_time = time.perf_counter() - start_time
         
         # Record overall processing statistics
         if trace:
@@ -205,7 +209,8 @@ class BatchProcessor:
             batch_count=batch_count,
             total_time=total_time,
             successful_chunks=successful_chunks,
-            failed_chunks=failed_chunks
+            failed_chunks=failed_chunks,
+            batch_errors=batch_errors,
         )
     
     def _create_batches(self, chunks: List[Chunk]) -> List[List[Chunk]]:

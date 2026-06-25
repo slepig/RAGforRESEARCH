@@ -22,6 +22,7 @@ from src.libs.llm import (
     Message,
     OpenAILLM,
     OpenAILLMError,
+    OpenAIVisionLLM,
 )
 
 
@@ -67,6 +68,7 @@ class MockSettings:
     """Mock application settings."""
     
     llm: MockLLMSettings = None
+    vision_llm: Any = None
     
     def __post_init__(self):
         if self.llm is None:
@@ -209,6 +211,13 @@ class TestOpenAILLM:
         settings = MockSettings()
         llm = OpenAILLM(settings, api_key="test-key", base_url="https://custom.api.com")
         assert llm.base_url == "https://custom.api.com"
+
+    def test_base_url_from_settings(self):
+        """Should use OpenAI-compatible base URL from settings."""
+        settings = MockSettings()
+        settings.llm.base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        llm = OpenAILLM(settings, api_key="test-key")
+        assert llm.base_url == "https://dashscope.aliyuncs.com/compatible-mode/v1"
     
     def test_chat_success(self):
         """Should return ChatResponse on successful API call."""
@@ -254,6 +263,30 @@ class TestOpenAILLM:
             
             with pytest.raises(OpenAILLMError, match="API error"):
                 llm.chat([Message(role="user", content="Hello")])
+
+
+class TestOpenAIVisionLLM:
+    """Tests for OpenAI-compatible Vision LLM implementation."""
+
+    def test_base_url_from_vision_settings(self):
+        """Should use OpenAI-compatible base URL from vision_llm settings."""
+        settings = MockSettings()
+
+        class VisionSettings:
+            provider = "openai"
+            model = "qwen-vl-plus"
+            deployment_name = ""
+            api_key = "test-key"
+            azure_endpoint = ""
+            api_version = ""
+            base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+            max_image_size = 2048
+
+        settings.vision_llm = VisionSettings()
+        llm = OpenAIVisionLLM(settings)
+
+        assert llm.base_url == "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        assert llm.model == "qwen-vl-plus"
 
 
 # -----------------------------------------------------------------------------

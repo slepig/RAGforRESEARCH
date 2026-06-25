@@ -119,6 +119,12 @@ class OpenAIVisionLLM(BaseVisionLLM):
         if not self.api_version:
             self.api_version = getattr(settings.llm, 'api_version', None)
         
+        settings_base_url = None
+        if vision_settings:
+            settings_base_url = getattr(vision_settings, 'base_url', None)
+        if not settings_base_url:
+            settings_base_url = getattr(settings.llm, 'base_url', None)
+
         self._use_azure_auth = False
         
         if base_url:
@@ -131,6 +137,8 @@ class OpenAIVisionLLM(BaseVisionLLM):
             self._use_azure_auth = True
             if not self.api_version:
                 self.api_version = "2024-02-15-preview"
+        elif settings_base_url:
+            self.base_url = settings_base_url
         else:
             self.base_url = self.DEFAULT_BASE_URL
         

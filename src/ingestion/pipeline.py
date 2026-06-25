@@ -387,6 +387,13 @@ class IngestionPipeline:
             
             dense_vectors = batch_result.dense_vectors
             sparse_stats = batch_result.sparse_stats
+
+            if batch_result.failed_chunks:
+                first_error = batch_result.batch_errors[0] if batch_result.batch_errors else "unknown error"
+                raise RuntimeError(
+                    f"Embedding failed for {batch_result.failed_chunks}/{len(chunks)} chunks. "
+                    f"First error: {first_error}"
+                )
             
             logger.info(f"  Dense vectors: {len(dense_vectors)} (dim={len(dense_vectors[0]) if dense_vectors else 0})")
             logger.info(f"  Sparse stats: {len(sparse_stats)} documents")
